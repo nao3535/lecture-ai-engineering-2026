@@ -4,33 +4,85 @@
 
 <!-- アカウント ID・メールアドレス・トークン・パスワード・画面の URL は書かないでください。`aws sts get-caller-identity` の `Arn` にはメールアドレスが含まれるので貼りません。plan は、problem.md の STEP 3 の手順 5 のコマンド（`terraform show -no-color day7.tfplan | sed ...`）の結果から貼ります。終わらなかった STEP は、空欄のままでかまいません。 -->
 
-- STEP 3 の plan の最後の行：
+- STEP 3 の plan の最後の行：Plan: 36 to add, 0 to change, 0 to destroy.
 - STEP 3 の plan のうち、`aws_lambda_function.chat` のブロック（`# aws_lambda_function.chat will be created` の行から、対応する `}` まで）：
 
 ```text
+  # aws_lambda_function.chat will be created
+  + resource "aws_lambda_function" "chat" {
+      + architectures                  = (known after apply)
+      + arn                            = (known after apply)
+      + code_sha256                    = (known after apply)
+      + filename                       = "./.build/chat_lambda.zip"
+      + function_name                  = "simplechat-chat"
+      + handler                        = "index.lambda_handler"
+      + id                             = (known after apply)
+      + invoke_arn                     = (known after apply)
+      + last_modified                  = (known after apply)
+      + memory_size                    = 128
+      + package_type                   = "Zip"
+      + publish                        = false
+      + qualified_arn                  = (known after apply)
+      + qualified_invoke_arn           = (known after apply)
+      + region                         = "us-east-1"
+      + reserved_concurrent_executions = -1
+      + response_streaming_invoke_arn  = (known after apply)
+      + role                           = (known after apply)
+      + runtime                        = "python3.14"
+      + signing_job_arn                = (known after apply)
+      + signing_profile_version_arn    = (known after apply)
+      + skip_destroy                   = false
+      + source_code_hash               = "97za2F2JQ5p2DkQFhVZZKgsRebHPG5rElraaqnXIPoM="
+      + source_code_size               = (known after apply)
+      + tags_all                       = {
+          + "Environment" = "Dev"
+          + "ManagedBy"   = "Terraform"
+          + "Project"     = "simplechat"
+        }
+      + timeout                        = 30
+      + version                        = (known after apply)
 
+      + environment {
+          + variables = {
+              + "MODEL_ID"                = "us.amazon.nova-lite-v1:0"
+              + "SHARED_BEDROCK_ROLE_ARN" = "arn:aws:iam::<ACCOUNT_ID>:role/simplechat-shared-bedrock"
+            }
+        }
+
+      + ephemeral_storage (known after apply)
+
+      + logging_config (known after apply)
+
+      + tracing_config (known after apply)
+    }
 ```
 
-- STEP 4 の apply の最後の行：
-- STEP 4 の `cloudfront_distribution_id`：
-- STEP 5 のログイン前の API の結果（`curl` の 1 行目）：
+- STEP 4 の apply の最後の行：Apply complete! Resources: 36 added, 0 changed, 0 destroyed.
+- STEP 4 の `cloudfront_distribution_id`：E37THO1ATBAGA9
+- STEP 5 のログイン前の API の結果（`curl` の 1 行目）：HTTP/2 401
 - STEP 5 の Lambda のログ（STEP 5 の手順 7 のコマンドで表示された行）：
 
 ```text
-
+2026-12-07T06:34:38.555000+00:00 Using model: us.amazon.nova-lite-v1:0
+2026-12-07T06:34:41.210000+00:00 Bedrock response: {"output": {"message": {"content": [{"text": "日本は国であり、首都は存在しません。…（以下略）"}], "role": "assistant"}}, "stopReason": "end_turn", "usage": {"inputTokens": 5, "outputTokens": 280, "totalTokens": 285, "cacheReadInputTokenCount": 0, "cacheWriteInputTokenCount": 0}}
+2026-12-07T06:34:41.212000+00:00 REPORT Duration: 4341.84 ms  Billed Duration: 4667 ms  Memory Size: 128 MB  Max Memory Used: 90 MB  Init Duration: 324.18 ms
 ```
 
-- 気づき・疑問：
+- 気づき・疑問：未ログインの curl は API Gateway で 401 になり、Lambda のログには出なかった。認証は Lambda より手前で確認されていることが分かった。また、「日本の首都は？」への回答は「首都は存在しない」「京都に最高裁判所がある」など、事実と異なる内容だった。デプロイが成功し、ログが正常でも、回答の品質は別に評価する必要がある。
 
 ## 宿題
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：基礎 / 実装 / 発展1 / 発展2
-- やったこと：
+- どこまで進んだか：基礎
+- やったこと：SSO で演習用アカウントにログインし、Bedrock の呼び出しを確認した。state 用バケットを作成し、画面をビルドした。plan で追加のみ（削除・置き換えなし）であることを確認してから apply した。ブラウザでのログインと回答、未認証時の 401、CloudWatch Logs の 3 種類の行を確認した。
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
-- AI ツールを使った箇所と、自分で確かめた範囲：
-- 気づき・疑問：
+  - 動作：ログイン後に質問すると回答が返る。1 回の処理は約 4.3 秒（Init 0.3 秒を含む）で、メモリ使用量は 128MB 中 90MB。timeout は 30 秒、メモリは 128MB で、どちらも上限内に収まっている。
+  - 公開範囲：画面は CloudFront 経由で誰でも開ける。API は Cognito のトークンがないと 401 になる。ログインできるのは `allowed_emails` に登録したアドレスだけ。
+  - 構成：CloudFront + S3（画面の配信）、Cognito（利用者の認証）、API Gateway（トークンの検証）、Lambda（処理）、Bedrock Nova Lite（回答の生成）、CloudWatch Logs（ログ）。Terraform で 36 個のリソースを作成。
+  - 月額試算：1 日 30 回 × 30 日 = 900 回、1 回あたり入力 500・出力 300 トークンと仮定。Nova Lite の単価は入力 $0.06、出力 $0.24（いずれも 100 万トークンあたり）。入力 0.45M × $0.06 ≈ $0.03、出力 0.27M × $0.24 ≈ $0.06 で、Bedrock は月約 $0.1。Lambda・API Gateway・Cognito・S3・CloudFront は、この利用量ならほぼ無料枠内。合計は月 $1 未満の見込み。会話履歴を毎回送るので、会話が長くなるほど入力トークンが増える点に注意が必要。
+- AI ツールを使った箇所と、自分で確かめた範囲：手順の確認、コマンドの意味、plan の読み方、answer.md の下書きに Claude を使った。plan の追加・変更・削除の件数、実行先のアカウントとロール、ブラウザでの動作、401、ログの内容は、自分のターミナルとブラウザで確認した。
+- 気づき・疑問：Codespaces を止めても AWS の料金は止まらないので、片付けの時期を決めておく必要がある。モデルは環境変数 `MODEL_ID` で渡されているので、実装の課題ではここを変えると切り替えられそう。
 
 ### 実装 の記録
 
@@ -74,6 +126,6 @@
 <!-- 宿題まで書き終え、もう AWS を使わないと決めたときに片付けて、この欄を書いて push します。
      期限を過ぎても発展を続ける場合は「後で行う」を選んで予定の時期を書き、片付けたらこの欄を書き直して push します。 -->
 
-- 片付けの状況：済 / 後で行う（予定の時期：　　）
+- 片付けの状況：後で行う（予定の時期：実装・発展の宿題を終えた後）
 - `terraform destroy` の最後の行：
 - state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：
